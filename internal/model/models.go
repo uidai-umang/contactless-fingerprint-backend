@@ -16,6 +16,7 @@ type Operator struct {
 type Resident struct {
 	ResidentPseudonymID string `json:"resident_pseudonym_id"`
 	ResidentRefID       string `json:"-"`
+	ParticipantID       string `json:"-"`
 	AgeGroup            string `json:"age_group"`
 	Gender              string `json:"gender"`
 }
@@ -108,6 +109,7 @@ type ConsentResponse struct {
 
 type CaptureRequest struct {
 	ResidentPseudonymID string  `json:"resident_pseudonym_id" binding:"required"`
+	ParticipantID       string  `json:"participant_id"`
 	OperatorID          string  `json:"operator_id" binding:"required"`
 	CaptureMode         string  `json:"capture_mode" binding:"required"` // SEQUENTIAL | SLAP
 	FingerType          string  `json:"finger_type" binding:"required"`

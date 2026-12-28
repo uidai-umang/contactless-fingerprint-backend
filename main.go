@@ -107,6 +107,7 @@ func main() {
 	operatorHandler := handler.NewOperatorHandler(operatorService)
 	authHandler := handler.NewAuthHandler(operatorService, operatorRepo, refreshTokenRepo)
 	adminHandler := handler.NewAdminHandler(operatorService)
+	participantHandler := handler.NewParticipantHandler(residentService)
 
 	// ── Routes ───────────────────────────────────────────────────────────
 	api := router.Group("/clf/v1")
@@ -137,6 +138,8 @@ func main() {
 			protected.POST("/residents/lookup", residentHandler.LookupOrCreate)
 			protected.POST("/residents/consent", consentHandler.Record)
 			protected.POST("/operators/lookup", operatorHandler.LookupOrCreate)
+			protected.POST("/participants", participantHandler.Create)
+			protected.GET("/participants/:participant_id", participantHandler.Get)
 			protected.POST("/captures", captureHandler.Upload)
 			protected.POST("/captures/batch", captureHandler.BatchUpload)
 			protected.POST("/devices/register", deviceHandler.Register)
