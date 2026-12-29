@@ -10,12 +10,14 @@ import (
 type ResidentService struct {
 	residentRepo *repository.ResidentRepository
 	captureRepo  *repository.CaptureRepository
+	consentRepo  *repository.ConsentRepository
 }
 
-func NewResidentService(residentRepo *repository.ResidentRepository, captureRepo *repository.CaptureRepository) *ResidentService {
+func NewResidentService(residentRepo *repository.ResidentRepository, captureRepo *repository.CaptureRepository, consentRepo *repository.ConsentRepository) *ResidentService {
 	return &ResidentService{
 		residentRepo: residentRepo,
 		captureRepo:  captureRepo,
+		consentRepo:  consentRepo,
 	}
 }
 
@@ -28,6 +30,37 @@ func (s *ResidentService) FindOrCreateResident(refID string, dob time.Time, gend
 		return nil, err
 	}
 
+	return s.residentSummary(resident)
+}
+
+// AttachParticipant stores participantID on the resident with this ref id.
+func (s *ResidentService) AttachParticipant(participantID, refID string) error {
+	return s.residentRepo.AttachParticipant(refID, participantID)
+}
+
+// GetByParticipantID returns the resident behind a participant ID with their
+// capture progress, or repository.ErrNotFound.
+func (s *ResidentService) GetByParticipantID(participantID string) (*model.ParticipantResponse, error) {
+	resident, err := s.residentRepo.FindByParticipantID(participantID)
+	if err != nil {
+		return nil, err
+	}
+
+	summary, err := s.residentSummary(resident)
+	if err != nil {
+		return nil, err
+	}
+
+	return &model.ParticipantResponse{
+		ParticipantID:          resident.ParticipantID,
+		ResidentLookupResponse: *summary,
+	}, nil
+}
+
+// residentSummary builds the response shared by /residents/lookup and
+// GET /participants/{participant_id}: ids, gender, age group, capture progress
+// and consent.
+func (s *ResidentService) residentSummary(resident *model.Resident) (*model.ResidentLookupResponse, error) {
 	// Fetch capture progress for the resident
 	captures, err := s.captureRepo.GetByResidentID(resident.ResidentPseudonymID)
 	if err != nil {
@@ -63,6 +96,12 @@ func (s *ResidentService) FindOrCreateResident(refID string, dob time.Time, gend
 	}
 	isComplete := len(capturedFingers) >= requiredCount
 
+	isConsented, err := s.consentRepo.IsConsented(resident.ResidentPseudonymID)
+
+	if err != nil {
+		return nil, err
+	}
+
 	return &model.ResidentLookupResponse{
 		ResidentPseudonymID: resident.ResidentPseudonymID,
 		Gender:              resident.Gender,
@@ -72,6 +111,7 @@ func (s *ResidentService) FindOrCreateResident(refID string, dob time.Time, gend
 		PendingUploads:      pendingUploads,
 		TotalCaptured:       len(capturedFingers),
 		IsComplete:          isComplete,
+		IsConsented:         isConsented,
 	}, nil
 }
 

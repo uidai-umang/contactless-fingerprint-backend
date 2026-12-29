@@ -43,6 +43,63 @@ func (r *ResidentRepository) FindByRefID(refID string) (*model.Resident, error) 
 	return resident, nil
 }
 
+// FindByParticipantID looks a resident up by participant ID, or ErrNotFound.
+func (r *ResidentRepository) FindByParticipantID(participantID string) (*model.Resident, error) {
+	resident := &model.Resident{}
+
+	err := r.db.QueryRow(`
+		SELECT resident_pseudonym_id, resident_ref_id, participant_id,
+		       COALESCE(age_group, ''), COALESCE(gender, '')
+		FROM residents
+		WHERE participant_id = ?
+	`, participantID).Scan(
+		&resident.ResidentPseudonymID,
+		&resident.ResidentRefID,
+		&resident.ParticipantID,
+		&resident.AgeGroup,
+		&resident.Gender,
+	)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return resident, nil
+}
+
+// AttachParticipant sets participant_id on the resident whose resident_ref_id
+// is refID. Returns ErrNotFound if no such resident exists,
+// ErrResidentHasParticipant if it already has a participant ID, and
+// ErrDuplicateParticipant if another resident already uses participantID.
+func (r *ResidentRepository) AttachParticipant(refID, participantID string) error {
+	res, err := r.db.Exec(`
+		UPDATE residents SET participant_id = ?
+		WHERE resident_ref_id = ? AND participant_id IS NULL
+	`, participantID, refID)
+	if err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			return ErrDuplicateParticipant
+		}
+		return err
+	}
+
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows > 0 {
+		return nil
+	}
+
+	// Nothing updated: either no such resident, or it already has a participant ID.
+	if _, err := r.FindByRefID(refID); err != nil {
+		return err
+	}
+	return ErrResidentHasParticipant
+}
+
 // FindOrCreateByRefID returns the existing resident for refID, or creates one.
 // First write wins: if the resident already exists, the incoming dob / gender /
 // ageGroup are ignored and the stored values are returned.
@@ -112,4 +169,13 @@ func (r *ResidentRepository) DeleteByRefID(refID string) error {
 		refID,
 	)
 	return err
+}
+
+// ExistsByID reports whether a resident with this pseudonym id exists.
+func (r *ResidentRepository) ExistsByID(residentPseudonymID string) (bool, error) {
+	var exists bool
+	err := r.db.QueryRow(`
+		SELECT EXISTS(SELECT 1 FROM residents WHERE resident_pseudonym_id = ?)
+	`, residentPseudonymID).Scan(&exists)
+	return exists, err
 }

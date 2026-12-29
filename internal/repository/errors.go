@@ -7,6 +7,10 @@ import (
 
 var ErrNotFound = errors.New("record not found")
 var ErrDuplicateCapture = errors.New("this finger has already been captured for this resident")
+var ErrDuplicateParticipant = errors.New("participant id is already in use")
+var ErrResidentHasParticipant = errors.New("resident already has a participant id")
+var ErrParticipantNotFound = errors.New("participant not found")
+var ErrParticipantMismatch = errors.New("participant id does not belong to this resident")
 var ErrCaptureModeMismatch = errors.New("resident is already enrolled in a different capture mode")
 
 type ErrForeignKeyViolation struct {

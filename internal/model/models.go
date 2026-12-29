@@ -7,13 +7,16 @@ type Operator struct {
 	OperatorID    string    `json:"operator_id"`
 	OperatorRefID string    `json:"operator_ref_id"`
 	Status        string    `json:"status"`
-	CreatedAt     time.Time `json:"created_at"`
+	IsFraud       bool      `json:"is_fraud"`
+	DateCreated   time.Time `json:"date_created"`
+	DateModified  time.Time `json:"date_modified"`
 }
 
 // Resident — no PII stored
 type Resident struct {
 	ResidentPseudonymID string `json:"resident_pseudonym_id"`
 	ResidentRefID       string `json:"-"`
+	ParticipantID       string `json:"-"`
 	AgeGroup            string `json:"age_group"`
 	Gender              string `json:"gender"`
 }
@@ -88,10 +91,25 @@ type ResidentLookupResponse struct {
 	PendingUploads      []string `json:"pending_uploads"`
 	TotalCaptured       int      `json:"total_captured"`
 	IsComplete          bool     `json:"is_complete"`
+	IsConsented         bool     `json:"is_consented"`
+}
+
+// ConsentRequest is what the app sends after the resident answers the consent screen.
+// Consented is a pointer so that an explicit false is accepted but a missing field is rejected.
+type ConsentRequest struct {
+	ResidentPseudonymID string `json:"resident_pseudonym_id" binding:"required"`
+	Consented           *bool  `json:"consented" binding:"required"`
+	LanguageShown       string `json:"language_shown"`
+}
+
+type ConsentResponse struct {
+	ResidentPseudonymID string `json:"resident_pseudonym_id"`
+	IsConsented         bool   `json:"is_consented"`
 }
 
 type CaptureRequest struct {
 	ResidentPseudonymID string  `json:"resident_pseudonym_id" binding:"required"`
+	ParticipantID       string  `json:"participant_id"`
 	OperatorID          string  `json:"operator_id" binding:"required"`
 	CaptureMode         string  `json:"capture_mode" binding:"required"` // SEQUENTIAL | SLAP
 	FingerType          string  `json:"finger_type" binding:"required"`
@@ -165,4 +183,16 @@ type RefreshRequest struct {
 
 type LogoutRequest struct {
 	RefreshToken string `json:"refresh_token" binding:"required"`
+}
+
+// AllowedOperatorRequest adds an operator_ref_id to the allowed list.
+type AllowedOperatorRequest struct {
+	OperatorRefID string `json:"operator_ref_id" binding:"required"`
+}
+
+// OperatorFraudRequest marks (true) or clears (false) the fraud flag.
+// IsFraud is a pointer so an explicit false is accepted.
+type OperatorFraudRequest struct {
+	OperatorRefID string `json:"operator_ref_id" binding:"required"`
+	IsFraud       *bool  `json:"is_fraud" binding:"required"`
 }

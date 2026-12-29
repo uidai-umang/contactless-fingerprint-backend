@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"contactless-fingerprint-backend/internal/crypto"
@@ -35,9 +36,38 @@ func NewCaptureService(
 	}
 }
 
+// ResolveParticipant fills req.ResidentPseudonymID from req.ParticipantID. If
+// both are set they must belong to the same resident. A no-op when no
+// participant_id was sent. Returns repository.ErrParticipantNotFound or
+// repository.ErrParticipantMismatch.
+func (s *CaptureService) ResolveParticipant(req *model.CaptureRequest) error {
+	if req.ParticipantID == "" {
+		return nil
+	}
+
+	resident, err := s.residentRepo.FindByParticipantID(req.ParticipantID)
+	if errors.Is(err, repository.ErrNotFound) {
+		return repository.ErrParticipantNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	if req.ResidentPseudonymID != "" && req.ResidentPseudonymID != resident.ResidentPseudonymID {
+		return repository.ErrParticipantMismatch
+	}
+	req.ResidentPseudonymID = resident.ResidentPseudonymID
+	return nil
+}
+
 // Upload handles one capture. No session concept -- everything keys off
-// resident_pseudonym_id + operator_id.
+// resident_pseudonym_id + operator_id. A participant_id, when sent, is resolved
+// to the resident first.
 func (s *CaptureService) Upload(req model.CaptureRequest, encryptedImageBytes []byte) (*model.CaptureResponse, error) {
+	if err := s.ResolveParticipant(&req); err != nil {
+		return nil, err
+	}
+
 	plaintextImage, err := s.decrypter.Decrypt(crypto.EncryptedPayload{
 		EncryptedData:       encryptedImageBytes,
 		EncryptedSessionKey: req.EncryptedSessionKey,

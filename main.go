@@ -87,6 +87,7 @@ func main() {
 	// ── Dependency injection ──────────────────────────────────────────────
 	// Repositories — talk to DB
 	residentRepo := repository.NewResidentRepository(db.DB)
+	consentRepo := repository.NewConsentRepository(db.DB)
 	captureRepo := repository.NewCaptureRepository(db.DB)
 	cameraSpecRepo := repository.NewCameraSpecRepository(db.DB)
 	deviceRepo := repository.NewDeviceRepository(db.DB)
@@ -96,21 +97,26 @@ func main() {
 	refreshTokenRepo := repository.NewRefreshTokenRepository(db.DB)
 
 	// Services — business logic
-	residentService := service.NewResidentService(residentRepo, captureRepo)
+	residentService := service.NewResidentService(residentRepo, captureRepo, consentRepo)
+	consentService := service.NewConsentService(consentRepo, residentRepo)
 	captureService := service.NewCaptureService(db.DB, captureRepo, residentRepo, imageStore, decrypter)
 	deviceService := service.NewDeviceService(deviceRepo, cameraSpecRepo)
 	dashboardService := service.NewDashboardService(dashboardRepo)
 	quotaService := service.NewQuotaService(quotaRepo)
+	operatorService := service.NewOperatorService(operatorRepo)
 
 	// Handlers — HTTP layer
 	residentHandler := handler.NewResidentHandler(residentService)
+	consentHandler := handler.NewConsentHandler(consentService)
 	captureHandler := handler.NewCaptureHandler(captureService)
 	deviceHandler := handler.NewDeviceHandler(deviceService)
 	dashboardHandler := handler.NewDashboardHandler(dashboardService, quotaService)
 	quotaHandler := handler.NewQuotaHandler(quotaService)
 	devHandler := handler.NewDevHandler(operatorRepo)
-	operatorHandler := handler.NewOperatorHandler(operatorRepo)
-	authHandler := handler.NewAuthHandler(operatorRepo, refreshTokenRepo)
+	operatorHandler := handler.NewOperatorHandler(operatorService)
+	authHandler := handler.NewAuthHandler(operatorService, operatorRepo, refreshTokenRepo)
+	adminHandler := handler.NewAdminHandler(operatorService)
+	participantHandler := handler.NewParticipantHandler(residentService)
 
 	// ── Routes ───────────────────────────────────────────────────────────
 	api := router.Group("/clf/v1")
@@ -128,11 +134,21 @@ func main() {
 		api.POST("/dev/operators/register", devHandler.RegisterTestOperator)
 		api.DELETE("/dev/reset", residentHandler.Reset)
 
+		admin := api.Group("/admin")
+		admin.Use(middleware.RequireAdminKey())
+		{
+			admin.POST("/allowed-operators", adminHandler.AddAllowedOperator)
+			admin.POST("/operators/fraud", adminHandler.SetOperatorFraud)
+		}
+
 		protected := api.Group("")
 		protected.Use(middleware.RequireAuth())
 		{
 			protected.POST("/residents/lookup", residentHandler.LookupOrCreate)
+			protected.POST("/residents/consent", consentHandler.Record)
 			protected.POST("/operators/lookup", operatorHandler.LookupOrCreate)
+			protected.POST("/participants", participantHandler.Create)
+			protected.GET("/participants/:participant_id", participantHandler.Get)
 			protected.POST("/captures", captureHandler.Upload)
 			protected.POST("/captures/batch", captureHandler.BatchUpload)
 			protected.POST("/devices/register", deviceHandler.Register)

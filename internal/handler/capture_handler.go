@@ -97,6 +97,7 @@ func (h *CaptureHandler) Upload(ctx *gin.Context) {
 
 	req := model.CaptureRequest{
 		ResidentPseudonymID: ctx.Request.FormValue("resident_pseudonym_id"),
+		ParticipantID:       ctx.Request.FormValue("participant_id"),
 		OperatorID:          middleware.OperatorID(ctx),
 		CaptureMode:         ctx.Request.FormValue("capture_mode"),
 		FingerType:          ctx.Request.FormValue("finger_type"),
@@ -236,6 +237,15 @@ func (h *CaptureHandler) BatchUpload(ctx *gin.Context) {
 		return
 	}
 
+	// Resolve every participant_id before processing any item, so an unknown
+	// participant cannot leave the batch half done.
+	for i := range items {
+		if err := h.captureService.ResolveParticipant(&items[i].req); err != nil {
+			mapCaptureError(ctx, err)
+			return
+		}
+	}
+
 	// ── Phase 2: process all validated items ───────────────────────────────
 	var responses []model.CaptureResponse
 
@@ -260,7 +270,7 @@ func (h *CaptureHandler) BatchUpload(ctx *gin.Context) {
 // validateCaptureRequest checks required fields, enum values, and score ranges.
 // Returns (statusCode, errorMessage, extraData). If message is empty, the request is valid.
 func validateCaptureRequest(req model.CaptureRequest) (int, string, interface{}) {
-	if req.ResidentPseudonymID == "" {
+	if req.ResidentPseudonymID == "" && req.ParticipantID == "" {
 		return http.StatusBadRequest, "resident_pseudonym_id is required", nil
 	}
 	if req.OperatorID == "" {
@@ -337,7 +347,7 @@ func validateCaptureRequest(req model.CaptureRequest) (int, string, interface{})
 // captureValidationField returns a short field name hint for batch error reporting.
 func captureValidationField(statusCode int, req model.CaptureRequest) string {
 	switch {
-	case req.ResidentPseudonymID == "":
+	case req.ResidentPseudonymID == "" && req.ParticipantID == "":
 		return "resident_pseudonym_id"
 	case req.OperatorID == "":
 		return "operator_id"
@@ -362,6 +372,14 @@ func captureValidationField(statusCode int, req model.CaptureRequest) string {
 func mapCaptureError(ctx *gin.Context, err error) {
 	if errors.Is(err, service.ErrDecryptionFailed) {
 		respondError(ctx, http.StatusBadRequest, "Failed to decrypt uploaded image")
+		return
+	}
+	if errors.Is(err, repository.ErrParticipantNotFound) {
+		respondError(ctx, http.StatusNotFound, "Participant not found")
+		return
+	}
+	if errors.Is(err, repository.ErrParticipantMismatch) {
+		respondError(ctx, http.StatusBadRequest, "participant_id does not belong to this resident")
 		return
 	}
 	if errors.Is(err, repository.ErrNotFound) {
