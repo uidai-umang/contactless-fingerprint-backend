@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
@@ -13,9 +14,9 @@ import (
 // DB is global connection pool shared across all packages. It is initialized in Connect() and should be used for all database operations.
 var DB *sql.DB
 
-// Connect opens and verifies a connection to MySQL using values from .env.
-// Called once at startup. Kills the server if connection fails.
-func Connect() {
+// Connect prepares the MySQL connection pool using values from .env. It does
+// not contact the database; call TestConnection to verify it is reachable.
+func Connect() error {
 	dbHost := os.Getenv("DB_HOST")
 	dbPort := os.Getenv("DB_PORT")
 	dbName := os.Getenv("DB_NAME")
@@ -40,7 +41,7 @@ func Connect() {
 	// sql.Open only validates the DSN, does not connect yet.
 	DB, err = sql.Open("mysql", dsn)
 	if err != nil {
-		log.Fatalf("Error opening database: %v", err)
+		return fmt.Errorf("error opening database: %w", err)
 	}
 
 	// Connection pool limits — without these, Go's defaults (unlimited open
@@ -51,11 +52,16 @@ func Connect() {
 	DB.SetMaxIdleConns(10)                 // keep some warm connections ready to reuse
 	DB.SetConnMaxLifetime(5 * time.Minute) // recycle connections periodically
 
-	// .Ping() verifies that the database is reachable and the connection is valid.
-	err = DB.Ping()
-	if err != nil {
-		log.Fatalf("Error connecting to the database: %v", err)
-	}
+	return nil
+}
 
+// TestConnection verifies connectivity by pinging the database. Used at startup
+// to fail fast with a clear error if MySQL is unreachable or the credentials
+// are wrong. Call it after Connect.
+func TestConnection(ctx context.Context) error {
+	if err := DB.PingContext(ctx); err != nil {
+		return fmt.Errorf("error connecting to the database: %w", err)
+	}
 	log.Println("Database connected successfully")
+	return nil
 }

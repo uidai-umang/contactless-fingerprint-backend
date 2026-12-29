@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -42,20 +43,27 @@ func main() {
 		log.Println("No .env file found, reading config from environment")
 	}
 
-	// Connect to PostgreSQL
-	db.Connect()
+	// Connect to MySQL. The server cannot run without the database.
+	if err := db.Connect(); err != nil {
+		log.Fatalf("Database connection failed: %v", err)
+	}
 
+	dbCtx, cancelDB := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := db.TestConnection(dbCtx); err != nil {
+		log.Fatalf("Database connectivity test failed: %v", err)
+	}
+	cancelDB()
+
+	// Set up the CEPH client, then verify the bucket. The server cannot run without it.
 	if err := storage.Connect(); err != nil {
-		log.Fatalf("Failed to connect to CEPH storage: %v", err)
+		log.Fatalf("Failed to set up CEPH storage client: %v", err)
 	}
-	log.Println("CEPH storage client initialized")
-
-	if err := storage.TestConnection(context.Background()); err != nil {
-		log.Printf("WARNING: CEPH connectivity test failed: %v", err)
-		log.Printf("Server will continue running but image uploads will fail until CEPH is reachable")
-	} else {
-		log.Println("CEPH storage connected and verified successfully")
+	storageCtx, cancelStorage := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := storage.TestConnection(storageCtx); err != nil {
+		log.Fatalf("CEPH connectivity test failed: %v", err)
 	}
+	cancelStorage()
+	log.Println("CEPH storage connected and verified successfully")
 
 	// gin.Default() includes Logger and Recovery middleware
 	router := gin.Default()
